@@ -1,0 +1,22 @@
+html,body{margin:0;height:100%;overflow:hidden;background:#07190E}
+#app{position:fixed;left:50%;top:50%;width:390px;height:844px;transform:translate(-50%,-50%) scale(var(--s,1))}
+.screen{display:none}
+.screen.on{display:block;animation:in .25s ease}
+button{cursor:pointer}
+button:active{transform:scale(.96)}
+button:focus-visible{outline:2px solid #DFF63B;outline-offset:2px}
+@keyframes in{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){.screen.on{animation:none}}
+#wave>div{flex:none;transition:transform .3s;transform:scaleY(.25)}
+#wave[data-state=listening]>div,#wave[data-state=speaking]>div{animation:wave .8s ease-in-out infinite alternate}
+#wave>div:nth-child(3n){animation-delay:-.3s!important}
+#wave>div:nth-child(3n+1){animation-delay:-.6s!important}
+#wave[data-state=thinking]{animation:pulse 1s ease-in-out infinite alternate}
+@keyframes wave{from{transform:scaleY(.25)}to{transform:scaleY(1)}}
+@keyframes pulse{to{opacity:.3}}
+#typed{display:flex;gap:8px;flex:none;padding:5px 5px 5px 18px;border-radius:30px;border:1px solid rgba(255,255,255,.25);background:rgba(12,40,24,.7)}
+#q{flex:1;min-width:0;border:0;background:none;color:#fff;font:400 16px Urbanist,"Noto Sans Telugu","Noto Sans Devanagari",sans-serif}
+#q::placeholder{color:#CFE0CF}
+#typed button{width:44px;height:44px;border:0;border-radius:50%;background:#DFF63B;color:#0B2214}
+#typed:focus-within{border-color:#DFF63B}
+@media (prefers-reduced-motion:reduce){#wave,#wave>div{animation:none!important}}
