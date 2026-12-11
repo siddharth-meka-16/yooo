@@ -11,18 +11,39 @@ const fit = () => {
   document.documentElement.style.setProperty("--s", Math.min(innerWidth / 390, innerHeight / 844));
 };
 
-const show = (id) => {
+const SCREEN_POS = { Main: 0, Timeline: 1, Recommend: 1, Scan: 2, Ask: 3 };
+
+const show = (id, dir = 0) => {
   const cur = document.querySelector(".screen.on");
   if (cur && cur.id === id) return;
+  if (cur && cur.id === "Ask" && typeof window.speechSynthesis !== "undefined") {
+    try {
+      window.speechSynthesis.cancel();
+    } catch (_) {}
+  }
+  const openSheet = document.querySelector(".sheet-backdrop.open");
+  if (openSheet) openSheet.classList.remove("open");
+  if (!dir && cur && id in SCREEN_POS && cur.id in SCREEN_POS) {
+    dir = SCREEN_POS[id] > SCREEN_POS[cur.id] ? 1 : SCREEN_POS[id] < SCREEN_POS[cur.id] ? -1 : 0;
+  }
   document.querySelectorAll(".screen").forEach((s) => {
     const active = s.id === id;
     s.classList.toggle("on", active);
+    const col = s.querySelector(".col");
+    if (!col) return;
+    col.classList.remove("slide-next", "slide-prev");
     if (active) {
-      const col = s.querySelector(".col");
-      if (col) col.scrollTop = 0;
+      col.scrollTop = 0;
+      if (dir !== 0) {
+        void col.offsetWidth;
+        col.classList.add(dir > 0 ? "slide-next" : "slide-prev");
+      }
     }
   });
+  document.dispatchEvent(new CustomEvent("screenchange", { detail: { id } }));
 };
+
+window.AgriShow = show;
 
 // Pre-decode screen background images so switching tabs never flashes an unloaded background.
 document.querySelectorAll("img.bg").forEach((img) => {

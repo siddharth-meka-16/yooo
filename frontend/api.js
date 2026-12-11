@@ -80,7 +80,9 @@
       previewPlan3Title: "Avoid midday spray",
       previewPlan3Sub: "Sample — best in cool morning",
       previewAskAnswer: "Sample preview — live AI chat & voice connect in the next step.",
-      previewScanSub: "Sample — /api/scan connects next",
+      previewScanSub: "Connect /api/scan in next step",
+      previewScanStep2: "Tap here to ask about this photo",
+      previewVoiceText: "Voice message",
       thinkingAnswer: "Checking practical advice for your crop.",
       listeningAnswer: "Speak your question (stops automatically after pause).",
       transcribingHeadline: "Listening finished",
@@ -117,7 +119,9 @@
       previewPlan3Title: "మధ్యాహ్నం పిచికారీ వద్దు",
       previewPlan3Sub: "నమూనా — ఉదయం చల్లగా ఉన్నప్పుడు మంచిది",
       previewAskAnswer: "నమూనా ప్రివ్యూ — లైవ్ AI చాట్ మరియు వాయిస్ తర్వాత కలుపుతాము.",
-      previewScanSub: "నమూనా — /api/scan తర్వాత కలుపుతాము",
+      previewScanSub: "తదుపరి దశలో /api/scan కలుపుతాము",
+      previewScanStep2: "ఈ ఫోటో గురించి అడగడానికి ఇక్కడ నొక్కండి",
+      previewVoiceText: "వాయిస్ సందేశం",
       thinkingAnswer: "మీ పంటకు తగిన సలహాను సిద్ధం చేస్తోంది.",
       listeningAnswer: "మీ ప్రశ్నను మాట్లాడండి (విరామం తర్వాత స్వయంగా ఆగుతుంది).",
       transcribingHeadline: "రికార్డింగ్ పూర్తయింది",
@@ -154,7 +158,9 @@
       previewPlan3Title: "दोपहर में छिड़काव टालें",
       previewPlan3Sub: "नमूना — सुबह ठंडे समय में बेहतर",
       previewAskAnswer: "नमूना प्रीव्यू — लाइव AI चैट और वॉइस अगले चरण में जुड़ेंगे।",
-      previewScanSub: "नमूना — /api/scan आगे जुड़ेगा",
+      previewScanSub: "अगले चरण में /api/scan जोड़ें",
+      previewScanStep2: "इस फ़ोटो के बारे में पूछने के लिए दबाएँ",
+      previewVoiceText: "वॉइस संदेश",
       thinkingAnswer: "आपकी फसल के लिए उपयोगी सलाह तैयार की जा रही है।",
       listeningAnswer: "अपना प्रश्न बोलें (रुकने पर अपने आप बंद होगा)।",
       transcribingHeadline: "रिकॉर्डिंग पूरी हुई",
@@ -276,6 +282,20 @@
     }
   }
 
+  async function hasLiveBackend() {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2000);
+    try {
+      const res = await fetch("/api/health", { method: "GET", signal: controller.signal });
+      const contentType = (res.headers.get("content-type") || "").toLowerCase();
+      return res.ok && contentType.includes("application/json");
+    } catch (_) {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   // 1. WEATHER AND PLAN (#Main)
   function initMainScreen() {
     const mainEl = document.getElementById("Main");
@@ -339,6 +359,7 @@
       setRing(windRing, 0, "–");
       planItems.forEach(({ titleEl, subEl, rowEl }) => {
         setRowVisible(rowEl, true);
+        if (rowEl) rowEl.classList.add("is-loading");
         uiReset(titleEl);
         uiSet(subEl, "\u00A0");
       });
@@ -355,6 +376,7 @@
       setRing(windRing, windFill, `${data.weather.wind_kmh}`);
 
       planItems.forEach(({ titleEl, subEl, rowEl }, idx) => {
+        if (rowEl) rowEl.classList.remove("is-loading");
         const action = data.actions && data.actions[idx];
         if (action) {
           setRowVisible(rowEl, true);
@@ -382,6 +404,7 @@
         [msg(lang, "previewPlan3Title"), msg(lang, "previewPlan3Sub")],
       ];
       planItems.forEach(({ titleEl, subEl, rowEl }, idx) => {
+        if (rowEl) rowEl.classList.remove("is-loading");
         const pair = previewRows[idx];
         setRowVisible(rowEl, true);
         uiSet(titleEl, pair[0]);
@@ -398,6 +421,7 @@
       setRing(humidityRing, 0, "–");
       setRing(windRing, 0, "–");
       planItems.forEach(({ titleEl, subEl, rowEl }, idx) => {
+        if (rowEl) rowEl.classList.remove("is-loading");
         if (idx === 0) {
           setRowVisible(rowEl, true);
           uiSet(titleEl, msg(lang, "couldNotLoadPlan"));
@@ -459,20 +483,130 @@
     const q = document.getElementById("q");
     if (!askEl || !wave || !mic || !typed || !q) return null;
 
-    const askedLabelEl = document.getElementById("ask-question-label");
-    const askedEl = document.getElementById("ask-question");
-    const headlineEl = document.getElementById("ask-headline");
-    const answerEl = document.getElementById("ask-answer");
+    const chatFeed = document.getElementById("ask-chat");
+    let currentQCard = askEl.querySelector(".chat-q");
+    let currentACard = document.getElementById("ask-answer-card");
+    let askedLabelEl = document.getElementById("ask-question-label");
+    let askedEl = document.getElementById("ask-question");
+    let headlineEl = document.getElementById("ask-headline");
+    let answerEl = document.getElementById("ask-answer");
     const submitBtn = typed.querySelector("button");
     let hasAskedResult = false;
+    let turnCommitted = false;
+    let currentTurnHasQuestion = false;
     let askRuntimeKind = "idle";
 
     q.maxLength = MAX_CHAT_CHARS;
 
+    const scrollChatToBottom = () => {
+      if (!chatFeed) return;
+      chatFeed.scrollTop = chatFeed.scrollHeight;
+    };
+
+    const setCardLoading = (on) => {
+      if (!currentACard) return;
+      currentACard.classList.toggle("is-loading", !!on);
+      const existingDots = currentACard.querySelector(".typing-dots");
+      if (on && !existingDots) {
+        const dots = document.createElement("div");
+        dots.className = "typing-dots";
+        dots.setAttribute("aria-hidden", "true");
+        dots.innerHTML = "<span></span><span></span><span></span>";
+        currentACard.insertBefore(dots, headlineEl || currentACard.firstChild);
+      } else if (!on && existingDots) {
+        existingDots.remove();
+      }
+      scrollChatToBottom();
+    };
+
+    const SPEAK_ICON_SVG =
+      '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7"/><path d="M18.5 5.5a9 9 0 010 13"/></svg>';
+    const BCP47_FALLBACK = { en: "en-IN", te: "te-IN", hi: "hi-IN" };
+
+    const setSpeakVisible = (card, visible, langCode) => {
+      if (!card) return;
+      if (langCode) card.dataset.lang = langCode;
+      const foot = card.querySelector(".chat-a-foot");
+      if (foot) foot.hidden = !visible;
+    };
+
+    const archiveActiveTurn = () => {
+      setCardLoading(false);
+      [askedLabelEl, askedEl, currentACard, headlineEl, answerEl].forEach((el) => {
+        if (!el) return;
+        el.removeAttribute("id");
+        el.removeAttribute("data-i18n");
+      });
+    };
+
+    const beginTurn = (questionText) => {
+      if (turnCommitted && chatFeed && currentTurnHasQuestion) {
+        archiveActiveTurn();
+
+        const qCard = document.createElement("div");
+        qCard.className = "chat-q";
+        const qLabel = document.createElement("div");
+        qLabel.id = "ask-question-label";
+        qLabel.className = "chat-q-label";
+        qLabel.dataset.i18n = "you_asked";
+        const qText = document.createElement("div");
+        qText.id = "ask-question";
+        qText.className = "chat-q-text";
+        qCard.append(qLabel, qText);
+
+        const aCard = document.createElement("div");
+        aCard.id = "ask-answer-card";
+        aCard.className = "chat-a";
+        const aHead = document.createElement("div");
+        aHead.id = "ask-headline";
+        aHead.className = "chat-a-head";
+        const aBody = document.createElement("div");
+        aBody.id = "ask-answer";
+        aBody.className = "chat-a-body";
+        const aFoot = document.createElement("div");
+        aFoot.className = "chat-a-foot";
+        aFoot.hidden = true;
+        const aBtn = document.createElement("button");
+        aBtn.type = "button";
+        aBtn.className = "speak-btn";
+        aBtn.setAttribute("aria-label", "Listen");
+        aBtn.innerHTML = SPEAK_ICON_SVG;
+        aFoot.appendChild(aBtn);
+        aCard.append(aHead, aBody, aFoot);
+
+        chatFeed.append(qCard, aCard);
+        currentQCard = qCard;
+        currentACard = aCard;
+        askedLabelEl = qLabel;
+        askedEl = qText;
+        headlineEl = aHead;
+        answerEl = aBody;
+        uiReset(askedLabelEl);
+        hasAskedResult = false;
+        currentTurnHasQuestion = false;
+      }
+
+      if (questionText !== null) {
+        if (currentQCard) currentQCard.hidden = false;
+        currentTurnHasQuestion = true;
+        turnCommitted = true;
+      } else if (currentQCard && !currentTurnHasQuestion) {
+        currentQCard.hidden = true;
+      }
+      setSpeakVisible(currentACard, false);
+      scrollChatToBottom();
+    };
+
     const setAskReply = (questionText, headlineText, answerText) => {
-      if (askedEl && questionText !== null) uiSet(askedEl, questionText);
+      if (questionText !== null) {
+        if (currentQCard) currentQCard.hidden = false;
+        currentTurnHasQuestion = true;
+        turnCommitted = true;
+        if (askedEl) uiSet(askedEl, questionText);
+      }
       if (headlineEl) uiSet(headlineEl, headlineText);
       if (answerEl) uiSet(answerEl, answerText);
+      scrollChatToBottom();
     };
 
     const setWaveState = (stateName) => {
@@ -515,7 +649,8 @@
       if (askRuntimeKind === "preview" && stateName === "idle") {
         uiSet(headlineEl, msg(lang, "previewNote"));
         uiSet(answerEl, msg(lang, "previewAskAnswer"));
-      } else if (!hasAskedResult && stateName === "idle") {
+        if (currentACard) currentACard.dataset.lang = lang;
+      } else if (!hasAskedResult && !turnCommitted && stateName === "idle") {
         uiReset(askedLabelEl);
         uiReset(askedEl);
         uiReset(headlineEl);
@@ -567,37 +702,79 @@
       }
     }
 
-    const speakAnswer = (headline, answer, langCode) => {
-      const voice = findVoiceForLang(langCode);
-      if (!voice) {
+    const clearSpeakIndicators = () => {
+      if (!chatFeed) return;
+      chatFeed.querySelectorAll(".speak-btn.speaking").forEach((b) => b.classList.remove("speaking"));
+    };
+
+    const speakAnswer = (headline, answer, langCode, card = currentACard) => {
+      if (typeof window.speechSynthesis === "undefined" || typeof SpeechSynthesisUtterance === "undefined") {
+        clearSpeakIndicators();
         setWaveState("idle");
         return;
       }
+      const spoken = [headline, answer].filter(Boolean).join(". ").trim();
+      if (!spoken) {
+        clearSpeakIndicators();
+        setWaveState("idle");
+        return;
+      }
+      const voice = findVoiceForLang(langCode);
       try {
+        clearSpeakIndicators();
         window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(`${headline}. ${answer}`);
-        utterance.voice = voice;
-        utterance.lang = voice.lang;
+        const utterance = new SpeechSynthesisUtterance(spoken);
+        if (voice) utterance.voice = voice;
+        utterance.lang = (voice && voice.lang) || BCP47_FALLBACK[langCode] || "en-IN";
+        const cardBtn = card ? card.querySelector(".speak-btn") : null;
+        if (cardBtn) cardBtn.classList.add("speaking");
         setWaveState("speaking");
-        utterance.onend = () => {
+        const finish = () => {
+          if (cardBtn) cardBtn.classList.remove("speaking");
           if (wave.dataset.state === "speaking") setWaveState("idle");
         };
-        utterance.onerror = () => {
-          if (wave.dataset.state === "speaking") setWaveState("idle");
-        };
+        utterance.onend = finish;
+        utterance.onerror = finish;
         window.speechSynthesis.speak(utterance);
       } catch (_) {
+        clearSpeakIndicators();
         setWaveState("idle");
       }
     };
 
     const stopSpeech = () => {
+      clearSpeakIndicators();
       if (typeof window.speechSynthesis !== "undefined") {
         try {
           window.speechSynthesis.cancel();
         } catch (_) {}
       }
     };
+
+    if (chatFeed) {
+      chatFeed.addEventListener("click", (e) => {
+        const btn = e.target.closest(".speak-btn");
+        if (!btn) return;
+        const card = btn.closest(".chat-a");
+        if (!card) return;
+        if (btn.classList.contains("speaking")) {
+          stopSpeech();
+          setWaveState("idle");
+          return;
+        }
+        const head = card.querySelector(".chat-a-head")?.textContent.trim() || "";
+        const body = card.querySelector(".chat-a-body")?.textContent.trim() || "";
+        const cardLang = card.dataset.lang || currentLang();
+        speakAnswer(head, body, cardLang, card);
+      });
+    }
+
+    document.addEventListener("screenchange", (e) => {
+      if (e.detail && e.detail.id !== "Ask" && wave.dataset.state === "speaking") {
+        stopSpeech();
+        setWaveState("idle");
+      }
+    });
 
     refreshAskTexts();
     setWaveState("idle");
@@ -628,28 +805,40 @@
 
     const sendChatQuestion = async (raw, lang, readAloud) => {
       const clipped = raw.slice(0, MAX_CHAT_CHARS).trim();
+      beginTurn(clipped);
       askRuntimeKind = "thinking";
       setAskReply(clipped, uiT("thinking"), msg(lang, "thinkingAnswer"));
+      setCardLoading(true);
       setWaveState("thinking");
 
-      const data = await fetchJsonWithTimeout(
-        "/api/chat",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: clipped, language: lang }),
-        },
-        lang
-      );
-      const safeHeadline = truncateWords(data && data.headline ? data.headline : uiT("ready"), 4);
-      const safeAnswer = truncateWords(data && data.answer ? data.answer : "", 45);
-      hasAskedResult = true;
-      askRuntimeKind = "answered";
-      setAskReply(clipped, safeHeadline, safeAnswer);
-      if (readAloud) {
-        speakAnswer(safeHeadline, safeAnswer, (data && data.language) || lang);
-      } else {
-        setWaveState("idle");
+      try {
+        const data = await fetchJsonWithTimeout(
+          "/api/chat",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message: clipped, language: lang }),
+          },
+          lang
+        );
+        const safeHeadline = truncateWords(data && data.headline ? data.headline : uiT("ready"), 4);
+        const safeAnswer = truncateWords(data && data.answer ? data.answer : "", 45);
+        hasAskedResult = true;
+        askRuntimeKind = "answered";
+        setCardLoading(false);
+        const replyLang = (data && data.language) || lang;
+        setAskReply(clipped, safeHeadline, safeAnswer);
+        setSpeakVisible(currentACard, true, replyLang);
+        if (readAloud) {
+          speakAnswer(safeHeadline, safeAnswer, replyLang, currentACard);
+        } else {
+          setWaveState("idle");
+        }
+      } catch (err) {
+        if (!err || !err.isNoBackend) {
+          setCardLoading(false);
+        }
+        throw err;
       }
     };
 
@@ -674,6 +863,7 @@
 
         askRuntimeKind = "transcribing";
         setAskReply(null, msg(errLang, "transcribingHeadline"), msg(errLang, "transcribingAnswer"));
+        setCardLoading(true);
         setWaveState("thinking");
 
         const formData = new FormData();
@@ -688,6 +878,7 @@
         const text = (transcribed && transcribed.text ? transcribed.text : "").trim();
         const letters = text.match(/[A-Za-z\u0900-\u097F\u0C00-\u0C7F]/g) || [];
         if (letters.length < 3) {
+          setCardLoading(false);
           askRuntimeKind = "error";
           setAskReply(null, msg(errLang, "silenceTitle"), msg(errLang, "silenceDetail"));
           setWaveState("idle");
@@ -699,10 +890,24 @@
         await sendChatQuestion(heardText, selectedLang, true);
       } catch (err) {
         if (err && err.isNoBackend) {
+          setCardLoading(true);
+          await new Promise((resolve) => setTimeout(resolve, 650));
+          setCardLoading(false);
+          hasAskedResult = true;
+          turnCommitted = true;
           askRuntimeKind = "preview";
-          setAskReply(heardText, msg(errLang, "previewNote"), msg(errLang, "previewAskAnswer"));
+          setAskReply(
+            heardText || msg(errLang, "previewVoiceText"),
+            msg(errLang, "previewNote"),
+            msg(errLang, "previewAskAnswer")
+          );
+          setSpeakVisible(currentACard, true, errLang);
+          speakAnswer(msg(errLang, "previewNote"), msg(errLang, "previewAskAnswer"), errLang, currentACard);
+          return;
         } else {
+          setCardLoading(false);
           askRuntimeKind = "error";
+          setSpeakVisible(currentACard, false);
           setAskReply(heardText, msg(errLang, "errorTitle"), (err && err.message) || msg(errLang, "networkError"));
         }
         setWaveState("idle");
@@ -732,6 +937,7 @@
       if (currentState !== "idle") return;
 
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
+        beginTurn(null);
         askRuntimeKind = "error";
         setAskReply(null, msg(errLang, "micUnsupportedTitle"), msg(errLang, "micUnsupportedDetail"));
         setWaveState("idle");
@@ -739,10 +945,19 @@
       }
 
       stopSpeech();
+      // Prime mobile Web Speech inside the user tap so voice answers speak automatically after transcription.
+      if (typeof window.speechSynthesis !== "undefined" && typeof SpeechSynthesisUtterance !== "undefined") {
+        try {
+          const primer = new SpeechSynthesisUtterance("");
+          primer.volume = 0;
+          window.speechSynthesis.speak(primer);
+        } catch (_) {}
+      }
       let stream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       } catch (_) {
+        beginTurn(null);
         askRuntimeKind = "error";
         setAskReply(null, msg(errLang, "micDeniedTitle"), msg(errLang, "micDeniedDetail"));
         setWaveState("idle");
@@ -834,6 +1049,7 @@
         return;
       }
 
+      beginTurn(null);
       askRuntimeKind = "listening";
       setAskReply(null, uiT("listening"), msg(errLang, "listeningAnswer"));
       setWaveState("listening");
@@ -850,11 +1066,13 @@
       const raw = q.value.trim();
       const selectedLang = currentLang();
       if (!raw) {
+        beginTurn(null);
         askRuntimeKind = "error";
         setAskReply(null, msg(selectedLang, "emptyQuestion"), "");
         return;
       }
       if (raw.length > MAX_CHAT_CHARS) {
+        beginTurn(null);
         askRuntimeKind = "error";
         setAskReply(null, msg(selectedLang, "tooLongQuestion"), "");
         return;
@@ -865,10 +1083,18 @@
         await sendChatQuestion(raw, selectedLang, false);
       } catch (err) {
         if (err && err.isNoBackend) {
+          setCardLoading(true);
+          await new Promise((resolve) => setTimeout(resolve, 650));
+          setCardLoading(false);
+          hasAskedResult = true;
+          turnCommitted = true;
           askRuntimeKind = "preview";
           setAskReply(raw, msg(selectedLang, "previewNote"), msg(selectedLang, "previewAskAnswer"));
+          setSpeakVisible(currentACard, true, selectedLang);
         } else {
+          setCardLoading(false);
           askRuntimeKind = "error";
+          setSpeakVisible(currentACard, false);
           setAskReply(raw, msg(selectedLang, "errorTitle"), (err && err.message) || msg(selectedLang, "networkError"));
         }
         setWaveState("idle");
@@ -905,7 +1131,7 @@
     let currentPreviewUrl = null;
     const fileInput = document.createElement("input");
     fileInput.type = "file";
-    fileInput.accept = "image/jpeg,image/png,image/webp";
+    fileInput.accept = "image/*";
     fileInput.hidden = true;
     document.body.appendChild(fileInput);
 
@@ -958,7 +1184,7 @@
         uiSet(problemEl, msg(lang, "previewNote"));
         uiSet(confidenceEl, uiT("conf_high"));
         setBar("85%", "#DFF63B");
-        setSteps(msg(lang, "previewScanSub"), "", "", "");
+        setSteps(msg(lang, "previewScanSub"), "", msg(lang, "previewScanStep2"), "");
       } else if (lastScanResult) {
         if (lastScanResult.isUnclear) {
           if (typeEl) typeEl.hidden = true;
@@ -1008,8 +1234,9 @@
       if (!file) return;
 
       const lang = currentLang();
-      const hasAllowedExt = /\.(jpe?g|png|webp)$/i.test(file.name || "");
-      if (!ALLOWED_IMAGE_TYPES.has(file.type) && !hasAllowedExt) {
+      const hasAllowedType = Boolean(file.type && file.type.startsWith("image/"));
+      const hasAllowedExt = /\.(jpe?g|png|webp|heic|heif|bmp|gif)$/i.test(file.name || "");
+      if (!hasAllowedType && !hasAllowedExt) {
         lastScanResult = null;
         scanRuntimeKind = "error";
         if (typeEl) typeEl.hidden = true;
@@ -1051,6 +1278,13 @@
       setScanningUI(true);
 
       try {
+        const backendLive = await hasLiveBackend();
+        if (!backendLive) {
+          const previewErr = new Error(msg(lang, "previewScanSub"));
+          previewErr.isNoBackend = true;
+          throw previewErr;
+        }
+
         const formData = new FormData();
         formData.append("image", file);
         formData.append("language", lang);
@@ -1132,7 +1366,7 @@
           uiSet(problemEl, msg(lang, "previewNote"));
           uiSet(confidenceEl, uiT("conf_high"));
           setBar("85%", "#DFF63B");
-          setSteps(msg(lang, "previewScanSub"), "", "", "");
+          setSteps(msg(lang, "previewScanSub"), "", msg(lang, "previewScanStep2"), "");
         } else {
           scanRuntimeKind = "error";
           uiSet(cropEl, msg(lang, "scanFailedSub"));
