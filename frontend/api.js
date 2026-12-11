@@ -479,6 +479,7 @@
     const askEl = document.getElementById("Ask");
     const wave = document.getElementById("wave");
     const mic = document.getElementById("mic");
+    const micLabel = document.getElementById("mic-label") || mic;
     const typed = document.getElementById("typed");
     const q = document.getElementById("q");
     if (!askEl || !wave || !mic || !typed || !q) return null;
@@ -612,13 +613,13 @@
     const setWaveState = (stateName) => {
       wave.dataset.state = stateName;
       if (stateName === "listening") {
-        uiSet(mic, uiT("tap_stop"));
+        uiSet(micLabel, uiT("tap_stop"));
       } else if (stateName === "thinking") {
-        uiSet(mic, uiT("wait"));
+        uiSet(micLabel, uiT("wait"));
       } else if (stateName === "speaking") {
-        uiSet(mic, uiT("stop"));
+        uiSet(micLabel, uiT("stop"));
       } else {
-        uiReset(mic);
+        uiReset(micLabel);
       }
       mic.disabled = stateName === "thinking";
       if (submitBtn) submitBtn.disabled = stateName === "thinking" || stateName === "listening";
@@ -628,11 +629,11 @@
       const lang = currentLang();
       const stateName = wave.dataset.state || "idle";
       if (stateName === "listening") {
-        uiSet(mic, uiT("tap_stop"));
+        uiSet(micLabel, uiT("tap_stop"));
         uiSet(headlineEl, uiT("listening"));
         uiSet(answerEl, msg(lang, "listeningAnswer"));
       } else if (stateName === "thinking") {
-        uiSet(mic, uiT("wait"));
+        uiSet(micLabel, uiT("wait"));
         if (askRuntimeKind === "transcribing") {
           uiSet(headlineEl, msg(lang, "transcribingHeadline"));
           uiSet(answerEl, msg(lang, "transcribingAnswer"));
@@ -641,9 +642,9 @@
           uiSet(answerEl, msg(lang, "thinkingAnswer"));
         }
       } else if (stateName === "speaking") {
-        uiSet(mic, uiT("stop"));
+        uiSet(micLabel, uiT("stop"));
       } else {
-        uiReset(mic);
+        uiReset(micLabel);
       }
 
       if (askRuntimeKind === "preview" && stateName === "idle") {
