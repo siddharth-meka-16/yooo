@@ -1,57 +1,195 @@
 (() => {
+  if (window.__agrivedaApiLoaded) return;
+  window.__agrivedaApiLoaded = true;
+
   const REQUEST_TIMEOUT_MS = 15000;
+  const SCAN_TIMEOUT_MS = 20000;
+  const LANG_ORDER = ["en", "te", "hi"];
+  const SUPPORTED_LANGS = new Set(LANG_ORDER);
   const MAX_CHAT_CHARS = 200;
   const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+  const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
+  const MAX_RECORD_MS = 30000;
+  const MIN_RECORD_MS = 600;
+  const MIN_AUDIO_BYTES = 1500;
+  const SPEECH_RMS_THRESHOLD = 3.5;
+  const SILENCE_STOP_MS = 1500;
   const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
   const CONFIDENCE_BAR_WIDTH = {
     high: "85%",
     medium: "55%",
     low: "25%",
   };
+  const ISSUE_TYPE_KEYS = {
+    disease: "t_disease",
+    pest: "t_pest",
+    nutrient: "t_nutrient",
+    weed: "t_weed",
+    healthy: "t_healthy",
+  };
+  const CONFIDENCE_KEYS = {
+    high: "conf_high",
+    medium: "conf_medium",
+    low: "conf_low",
+  };
+
+  // Fallback translations matching ui.js AgriUI.t keys.
+  const FALLBACK_UI_KEYS = {
+    finding: ["Finding your location…", "మీ స్థానాన్ని వెతుకుతోంది…", "आपका स्थान खोज रहे हैं…"],
+    weather_wait: ["Checking weather…", "వాతావరణం చూస్తోంది…", "मौसम देख रहे हैं…"],
+    plan_loading: ["Loading today’s plan…", "నేటి ప్రణాళిక వస్తోంది…", "आज की योजना आ रही है…"],
+    dots: ["…", "…", "…"],
+    you_asked: ["You asked", "మీరు అడిగారు", "आपने पूछा"],
+    ask_prompt: ["Ask anything about your crop", "మీ పంట గురించి ఏదైనా అడగండి", "अपनी फसल के बारे में कुछ भी पूछें"],
+    ready: ["Ready", "సిద్ధం", "तैयार"],
+    ask_hint: ["Speak or type in your chosen language.", "మీరు ఎంచుకున్న భాషలో మాట్లాడండి లేదా టైప్ చేయండి.", "अपनी चुनी हुई भाषा में बोलें या लिखें।"],
+    tap_speak: ["Tap to speak", "మాట్లాడటానికి నొక్కండి", "बोलने के लिए दबाएँ"],
+    tap_stop: ["Tap to stop", "ఆపడానికి నొక్కండి", "रोकने के लिए दबाएँ"],
+    wait: ["Please wait", "దయచేసి వేచి ఉండండి", "कृपया प्रतीक्षा करें"],
+    stop: ["Stop", "ఆపు", "रोकें"],
+    listening: ["Listening…", "వింటున్నాను…", "सुन रहा हूँ…"],
+    thinking: ["Thinking…", "ఆలోచిస్తోంది…", "सोच रहा हूँ…"],
+    scan_sub: ["Leaf, pest or damage", "ఆకు, పురుగు లేదా నష్టం", "पत्ता, कीट या नुकसान"],
+    ready_scan: ["Ready to scan", "స్కాన్‌కు సిద్ధం", "स्कैन के लिए तैयार"],
+    clear_photo: ["Use a clear photo in daylight", "పగటి వెలుగులో స్పష్టమైన ఫోటో తీయండి", "दिन की रोशनी में साफ़ फोटो लें"],
+    tip1_t: ["Fill the frame", "ఫ్రేమ్ నిండేలా తీయండి", "फ्रेम भरकर फोटो लें"],
+    tip1_s: ["One leaf or pest, in focus", "ఒక ఆకు లేదా పురుగు, స్పష్టంగా", "एक पत्ता या कीट, साफ़ फोकस में"],
+    tip2_t: ["Use daylight", "పగటి వెలుగు వాడండి", "दिन की रोशनी में लें"],
+    tip2_s: ["Avoid shadows and blur", "నీడలు, మసకను నివారించండి", "छाया और धुंधलापन से बचें"],
+    take_photo: ["Take photo", "ఫోటో తీయండి", "फोटो लें"],
+    scan_again: ["Scan again", "మళ్లీ స్కాన్ చేయండి", "फिर से स्कैन करें"],
+    analyzing: ["Analyzing photo…", "ఫోటోను విశ్లేషిస్తోంది…", "फोटो का विश्लेषण हो रहा है…"],
+    t_disease: ["Disease", "వ్యాధి", "रोग"],
+    t_pest: ["Pest", "పురుగు", "कीट"],
+    t_nutrient: ["Nutrient", "పోషక లోపం", "पोषक तत्व की कमी"],
+    t_weed: ["Weed", "కలుపు", "खरपतवार"],
+    t_healthy: ["Healthy", "ఆరోగ్యంగా ఉంది", "स्वस्थ"],
+    conf_high: ["High confidence", "అధిక నమ్మకం", "उच्च विश्वास"],
+    conf_medium: ["Medium confidence", "మధ్యస్థ నమ్మకం", "मध्यम विश्वास"],
+    conf_low: ["Low confidence", "తక్కువ నమ్మకం", "कम विश्वास"],
+  };
 
   const UI_STRINGS = {
     en: {
-      thinkingHeadline: "Thinking...",
+      couldNotLoadPlan: "Could not load plan",
+      previewNote: "Sample preview",
+      previewPlanTitle: "Check soil moisture",
+      previewPlanSub: "Sample preview — AI plan connects next",
+      previewPlan2Title: "Inspect lower leaves",
+      previewPlan2Sub: "Sample — look for early spots",
+      previewPlan3Title: "Avoid midday spray",
+      previewPlan3Sub: "Sample — best in cool morning",
+      previewAskAnswer: "Sample preview — live AI chat & voice connect in the next step.",
+      previewScanSub: "Sample — /api/scan connects next",
       thinkingAnswer: "Checking practical advice for your crop.",
+      listeningAnswer: "Speak your question (stops automatically after pause).",
+      transcribingHeadline: "Listening finished",
+      transcribingAnswer: "Understanding your voice…",
       emptyQuestion: "Please type a question first.",
       tooLongQuestion: "Please keep your question under 200 characters.",
       networkError: "Unable to connect right now. Please try again.",
       timeoutError: "Request timed out. Please try again.",
-      voiceSoonTitle: "Voice coming soon",
-      voiceSoonDetail: "Please type your question below for now.",
+      errorTitle: "Error",
+      micUnsupportedTitle: "Mic not supported",
+      micUnsupportedDetail: "This browser cannot record audio. Please type your question below.",
+      micDeniedTitle: "Microphone blocked",
+      micDeniedDetail: "Please allow microphone permission in your browser, or type your question below.",
+      silenceTitle: "Try again",
+      silenceDetail: "I didn't catch that, please try again",
+      recordingTooLarge: "Recording too large",
+      audioTooLargeDetail: "Recording was too large (max 5 MB). Please record a shorter question.",
       invalidImage: "Please pick a JPEG, PNG, or WebP photo.",
       imageTooLarge: "Photo must be 5 MB or smaller.",
+      scanSelected: "Selected photo",
+      scanFailed: "Scan failed",
+      scanFailedSub: "Could not scan photo",
+      unclearNotPlant: "Unclear — not a plant",
+      unclearPrefix: "Unclear",
+      scanClearPhotoStep: "Please photo a single plant leaf in daylight",
     },
     te: {
-      thinkingHeadline: "ఆలోచిస్తోంది...",
+      couldNotLoadPlan: "ప్రణాళిక లోడ్ కాలేదు",
+      previewNote: "నమూనా ప్రివ్యూ",
+      previewPlanTitle: "నేల తేమను చూడండి",
+      previewPlanSub: "నమూనా ప్రివ్యూ — AI ప్రణాళిక తర్వాత కలుపుతాము",
+      previewPlan2Title: "దిగువ ఆకులు పరిశీలించండి",
+      previewPlan2Sub: "నమూనా — ఆకులపై మచ్చలు చూడండి",
+      previewPlan3Title: "మధ్యాహ్నం పిచికారీ వద్దు",
+      previewPlan3Sub: "నమూనా — ఉదయం చల్లగా ఉన్నప్పుడు మంచిది",
+      previewAskAnswer: "నమూనా ప్రివ్యూ — లైవ్ AI చాట్ మరియు వాయిస్ తర్వాత కలుపుతాము.",
+      previewScanSub: "నమూనా — /api/scan తర్వాత కలుపుతాము",
       thinkingAnswer: "మీ పంటకు తగిన సలహాను సిద్ధం చేస్తోంది.",
+      listeningAnswer: "మీ ప్రశ్నను మాట్లాడండి (విరామం తర్వాత స్వయంగా ఆగుతుంది).",
+      transcribingHeadline: "రికార్డింగ్ పూర్తయింది",
+      transcribingAnswer: "మీ మాటను అర్థం చేసుకుంటోంది…",
       emptyQuestion: "దయచేసి ముందుగా ప్రశ్నను టైప్ చేయండి.",
       tooLongQuestion: "దయచేసి ప్రశ్నను 200 అక్షరాలలోపు ఉంచండి.",
       networkError: "ప్రస్తుతం కనెక్ట్ కాలేదు. దయచేసి మళ్లీ ప్రయత్నించండి.",
       timeoutError: "సమయం ముగిసింది. దయచేసి మళ్లీ ప్రయత్నించండి.",
-      voiceSoonTitle: "వాయిస్ త్వరలో",
-      voiceSoonDetail: "ప్రస్తుతం మీ ప్రశ్నను క్రింద టైప్ చేయండి.",
+      errorTitle: "లోపం",
+      micUnsupportedTitle: "మైక్ సపోర్ట్ లేదు",
+      micUnsupportedDetail: "ఈ బ్రౌజర్‌లో వాయిస్ రికార్డింగ్ లేదు. దయచేసి క్రింద టైప్ చేయండి.",
+      micDeniedTitle: "మైక్రోఫోన్ అనుమతి లేదు",
+      micDeniedDetail: "దయచేసి బ్రౌజర్‌లో మైక్ అనుమతి ఇవ్వండి లేదా క్రింద టైప్ చేయండి.",
+      silenceTitle: "మళ్లీ ప్రయత్నించండి",
+      silenceDetail: "నాకు సరిగ్గా వినిపించలేదు, దయచేసి మళ్లీ ప్రయత్నించండి",
+      recordingTooLarge: "రికార్డింగ్ పెద్దదిగా ఉంది",
+      audioTooLargeDetail: "రికార్డింగ్ 5 MB కంటే ఎక్కువగా ఉంది. దయచేసి చిన్న ప్రశ్నను రికార్డ్ చేయండి.",
       invalidImage: "దయచేసి JPEG, PNG లేదా WebP ఫోటోను ఎంచుకోండి.",
       imageTooLarge: "ఫోటో 5 MB కంటే తక్కువగా ఉండాలి.",
+      scanSelected: "ఎంచుకున్న ఫోటో",
+      scanFailed: "స్కాన్ విఫలమైంది",
+      scanFailedSub: "ఫోటోను స్కాన్ చేయడం సాధ్యం కాలేదు",
+      unclearNotPlant: "స్పష్టంగా లేదు — మొక్క కాదు",
+      unclearPrefix: "స్పష్టంగా లేదు",
+      scanClearPhotoStep: "Please photo a single plant leaf in daylight",
     },
     hi: {
-      thinkingHeadline: "सोच रहे हैं...",
+      couldNotLoadPlan: "योजना लोड नहीं हो सकी",
+      previewNote: "नमूना प्रीव्यू",
+      previewPlanTitle: "मिट्टी की नमी जाँचें",
+      previewPlanSub: "नमूना प्रीव्यू — AI योजना आगे जुड़ेगी",
+      previewPlan2Title: "निचली पत्तियाँ देखें",
+      previewPlan2Sub: "नमूना — पत्तियों पर धब्बे जाँचें",
+      previewPlan3Title: "दोपहर में छिड़काव टालें",
+      previewPlan3Sub: "नमूना — सुबह ठंडे समय में बेहतर",
+      previewAskAnswer: "नमूना प्रीव्यू — लाइव AI चैट और वॉइस अगले चरण में जुड़ेंगे।",
+      previewScanSub: "नमूना — /api/scan आगे जुड़ेगा",
       thinkingAnswer: "आपकी फसल के लिए उपयोगी सलाह तैयार की जा रही है।",
+      listeningAnswer: "अपना प्रश्न बोलें (रुकने पर अपने आप बंद होगा)।",
+      transcribingHeadline: "रिकॉर्डिंग पूरी हुई",
+      transcribingAnswer: "आपकी आवाज़ समझी जा रही है…",
       emptyQuestion: "कृपया पहले अपना प्रश्न लिखें।",
       tooLongQuestion: "कृपया प्रश्न 200 अक्षरों से कम रखें।",
       networkError: "अभी कनेक्ट नहीं हो सका। कृपया फिर प्रयास करें।",
       timeoutError: "अनुरोध में बहुत समय लगा। कृपया फिर प्रयास करें।",
-      voiceSoonTitle: "आवाज़ सुविधा जल्द",
-      voiceSoonDetail: "अभी के लिए कृपया अपना प्रश्न नीचे लिखें।",
+      errorTitle: "त्रुटि",
+      micUnsupportedTitle: "माइक समर्थित नहीं",
+      micUnsupportedDetail: "यह ब्राउज़र ऑडियो रिकॉर्ड नहीं कर सकता। कृपया नीचे लिखें।",
+      micDeniedTitle: "माइक्रोफ़ोन की अनुमति नहीं",
+      micDeniedDetail: "कृपया ब्राउज़र में माइक की अनुमति दें या नीचे लिखें।",
+      silenceTitle: "फिर प्रयास करें",
+      silenceDetail: "मैं ठीक से समझ नहीं पाया, कृपया फिर से प्रयास करें",
+      recordingTooLarge: "रिकॉर्डिंग बहुत बड़ी है",
+      audioTooLargeDetail: "रिकॉर्डिंग 5 MB से बड़ी है। कृपया छोटा प्रश्न रिकॉर्ड करें।",
       invalidImage: "कृपया JPEG, PNG या WebP फ़ोटो चुनें।",
       imageTooLarge: "फ़ोटो 5 MB या उससे कम होनी चाहिए।",
+      scanSelected: "चुनी गई फ़ोटो",
+      scanFailed: "स्कैन विफल रहा",
+      scanFailedSub: "फ़ोटो स्कैन नहीं हो सका",
+      unclearNotPlant: "स्पष्ट नहीं — पौधा नहीं है",
+      unclearPrefix: "स्पष्ट नहीं",
+      scanClearPhotoStep: "Please photo a single plant leaf in daylight",
     },
   };
 
-  function detectLang(text) {
-    if (/[\u0C00-\u0C7F]/.test(text || "")) return "te";
-    if (/[\u0900-\u097F]/.test(text || "")) return "hi";
-    return "en";
+  function currentLang() {
+    const uiLang =
+      window.AgriUI && typeof window.AgriUI.getLang === "function"
+        ? window.AgriUI.getLang()
+        : "";
+    const raw = String(uiLang || document.documentElement.lang || "en").toLowerCase();
+    return SUPPORTED_LANGS.has(raw) ? raw : "en";
   }
 
   function msg(lang, key) {
@@ -59,24 +197,68 @@
     return bucket[key] || UI_STRINGS.en[key];
   }
 
-  function findLeafDivByText(root, text) {
-    return [...root.querySelectorAll("div")].find(
-      (d) => d.children.length === 0 && d.textContent.trim() === text
-    );
+  function uiT(key) {
+    if (window.AgriUI && typeof window.AgriUI.t === "function") {
+      return window.AgriUI.t(key);
+    }
+    const idx = LANG_ORDER.indexOf(currentLang());
+    const entry = FALLBACK_UI_KEYS[key];
+    return (entry && entry[idx >= 0 ? idx : 0]) || key;
   }
 
-  async function fetchJsonWithTimeout(url, options = {}, lang = "en") {
+  function uiSet(el, text) {
+    if (!el) return;
+    const val = text == null ? "" : String(text);
+    if (window.AgriUI && typeof window.AgriUI.set === "function") {
+      window.AgriUI.set(el, val);
+    } else {
+      el.dataset.dyn = "1";
+      el.textContent = val;
+    }
+  }
+
+  function uiReset(el) {
+    if (!el) return;
+    if (window.AgriUI && typeof window.AgriUI.reset === "function") {
+      window.AgriUI.reset(el);
+    } else {
+      delete el.dataset.dyn;
+      const key = el.dataset.i18n;
+      if (key) el.textContent = uiT(key);
+    }
+  }
+
+  function truncateWords(text, maxWords) {
+    const words = String(text || "").trim().split(/\s+/).filter(Boolean);
+    if (words.length <= maxWords) return words.join(" ");
+    return words.slice(0, maxWords).join(" ").replace(/[.,;:!?]+$/, "") + "…";
+  }
+
+  async function fetchJsonWithTimeout(url, options = {}, lang = "en", timeoutMs = REQUEST_TIMEOUT_MS) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(url, { ...options, signal: controller.signal });
+      const contentType = (response.headers.get("content-type") || "").toLowerCase();
       let data = null;
-      try {
-        data = await response.json();
-      } catch (_) {
-        data = null;
+      if (contentType.includes("application/json")) {
+        try {
+          data = await response.json();
+        } catch (_) {
+          data = null;
+        }
       }
-      if (!response.ok) {
+      if (!response.ok || !data) {
+        if (
+          response.status === 404 ||
+          response.status === 405 ||
+          response.status === 501 ||
+          !contentType.includes("application/json")
+        ) {
+          const noBackendErr = new Error(msg(lang, "previewPlanSub"));
+          noBackendErr.isNoBackend = true;
+          throw noBackendErr;
+        }
         const detail = data && typeof data.detail === "string" ? data.detail : msg(lang, "networkError");
         throw new Error(detail);
       }
@@ -97,104 +279,175 @@
   // 1. WEATHER AND PLAN (#Main)
   function initMainScreen() {
     const mainEl = document.getElementById("Main");
-    if (!mainEl) return;
+    if (!mainEl) return null;
 
-    const locationEl = findLeafDivByText(mainEl, "Krishna district, Andhra Pradesh");
-    const tempEl = [...mainEl.querySelectorAll("div")].find(
-      (d) => d.children.length === 1 && d.firstElementChild?.tagName === "SPAN" && d.textContent.includes("°C")
-    );
-    const rainChipEl = findLeafDivByText(mainEl, "Rain after 4 PM");
+    const locationEl = document.getElementById("home-location");
+    const weatherNoteEl = document.getElementById("weather-note");
+    const weatherChipEl = weatherNoteEl ? weatherNoteEl.parentElement : null;
+    const tempEl =
+      document.getElementById("home-temp") ||
+      [...mainEl.querySelectorAll("div")].find(
+        (d) => d.children.length === 1 && d.firstElementChild?.tagName === "SPAN" && d.textContent.includes("°C")
+      );
 
-    const getRingParts = (labelText) => {
-      const labelEl = findLeafDivByText(mainEl, labelText);
-      const outer = labelEl ? labelEl.previousElementSibling : null;
-      const valueEl = outer ? outer.querySelector("div > div") : null;
-      return { outer, valueEl };
+    const rainRing = {
+      outer: document.getElementById("ring-rain"),
+      valueEl: document.getElementById("ring-rain-val"),
+    };
+    const humidityRing = {
+      outer: document.getElementById("ring-humidity"),
+      valueEl: document.getElementById("ring-humidity-val"),
+    };
+    const windRing = {
+      outer: document.getElementById("ring-wind"),
+      valueEl: document.getElementById("ring-wind-val"),
     };
 
-    const rainRing = getRingParts("Rain");
-    const humidityRing = getRingParts("Humidity");
-    const windRing = getRingParts("Wind km/h");
-
-    const suggestionPairs = [
-      ["Skip irrigation", "Rain is expected"],
-      ["Hold spraying", "Rain may wash it off"],
-      ["Check lower leaves", "Look for brown spots"],
-    ].map(([t, r]) => {
-      const titleEl = findLeafDivByText(mainEl, t);
-      return [titleEl, titleEl ? titleEl.nextElementSibling : null];
+    const planItems = [1, 2, 3].map((n) => {
+      const titleEl = document.getElementById(`plan-${n}-title`);
+      const subEl = document.getElementById(`plan-${n}-sub`);
+      const rowEl = titleEl && titleEl.parentElement ? titleEl.parentElement.parentElement : null;
+      return { titleEl, subEl, rowEl };
     });
+
+    const setRowVisible = (rowEl, visible) => {
+      if (!rowEl) return;
+      rowEl.hidden = !visible;
+      rowEl.style.display = visible ? "flex" : "none";
+    };
+
+    const setChipVisible = (chipEl, visible) => {
+      if (!chipEl) return;
+      chipEl.hidden = !visible;
+      chipEl.style.display = visible ? "" : "none";
+    };
 
     const setRing = (ring, pct, text) => {
       if (!ring.outer || !ring.valueEl) return;
       const clamped = Math.max(0, Math.min(100, pct));
       ring.outer.style.background = `conic-gradient(#DFF63B 0 ${clamped}%,rgba(255,255,255,.16) 0)`;
-      ring.valueEl.textContent = text;
+      uiSet(ring.valueEl, text);
     };
 
-    const clearSampleWeather = () => {
-      if (locationEl) locationEl.textContent = "Checking location...";
-      if (tempEl) tempEl.innerHTML = `--°<span style="font-size:44px">C</span>`;
-      if (rainChipEl) rainChipEl.textContent = "Loading weather...";
-      setRing(rainRing, 0, "--");
-      setRing(humidityRing, 0, "--");
-      setRing(windRing, 0, "--");
-      suggestionPairs.forEach(([tEl, rEl], idx) => {
-        if (tEl) tEl.textContent = idx === 0 ? "Loading plan..." : "";
-        if (rEl) rEl.textContent = idx === 0 ? "Fetching live weather" : "";
+    const setLoadingState = () => {
+      uiReset(locationEl);
+      setChipVisible(weatherChipEl, true);
+      uiReset(weatherNoteEl);
+      if (tempEl) tempEl.innerHTML = `–°<span style="font-size:44px">C</span>`;
+      setRing(rainRing, 0, "–");
+      setRing(humidityRing, 0, "–");
+      setRing(windRing, 0, "–");
+      planItems.forEach(({ titleEl, subEl, rowEl }) => {
+        setRowVisible(rowEl, true);
+        uiReset(titleEl);
+        uiSet(subEl, "\u00A0");
       });
     };
 
     const renderPlan = (data) => {
-      if (locationEl) locationEl.textContent = data.location;
+      uiSet(locationEl, data.location || "Vijayawada");
       if (tempEl) tempEl.innerHTML = `${data.weather.temp_c}°<span style="font-size:44px">C</span>`;
-      if (rainChipEl) rainChipEl.textContent = data.weather.condition;
+      setChipVisible(weatherChipEl, true);
+      uiSet(weatherNoteEl, data.weather.condition || "");
       setRing(rainRing, data.weather.rain_pct, `${data.weather.rain_pct}%`);
       setRing(humidityRing, data.weather.humidity_pct, `${data.weather.humidity_pct}%`);
       const windFill = Math.round((data.weather.wind_kmh / 40) * 100);
       setRing(windRing, windFill, `${data.weather.wind_kmh}`);
 
-      suggestionPairs.forEach(([tEl, rEl], idx) => {
+      planItems.forEach(({ titleEl, subEl, rowEl }, idx) => {
         const action = data.actions && data.actions[idx];
-        if (tEl) tEl.textContent = action ? action.title : "";
-        if (rEl) rEl.textContent = action ? action.reason : "";
+        if (action) {
+          setRowVisible(rowEl, true);
+          uiSet(titleEl, action.title || "");
+          uiSet(subEl, action.reason || "");
+        } else {
+          setRowVisible(rowEl, false);
+          uiSet(titleEl, "");
+          uiSet(subEl, "");
+        }
       });
     };
 
-    const renderWeatherError = (errorText) => {
-      if (locationEl) locationEl.textContent = "Weather unavailable";
-      if (rainChipEl) rainChipEl.textContent = "Unavailable";
-      suggestionPairs.forEach(([tEl, rEl], idx) => {
-        if (tEl) tEl.textContent = idx === 0 ? "Could not load plan" : "";
-        if (rEl) rEl.textContent = idx === 0 ? errorText : "";
+    const renderPreviewState = (lang) => {
+      uiSet(locationEl, "Vijayawada");
+      if (tempEl) tempEl.innerHTML = `29°<span style="font-size:44px">C</span>`;
+      setChipVisible(weatherChipEl, true);
+      uiSet(weatherNoteEl, msg(lang, "previewNote"));
+      setRing(rainRing, 20, "20%");
+      setRing(humidityRing, 64, "64%");
+      setRing(windRing, 30, "12");
+      const previewRows = [
+        [msg(lang, "previewPlanTitle"), msg(lang, "previewPlanSub")],
+        [msg(lang, "previewPlan2Title"), msg(lang, "previewPlan2Sub")],
+        [msg(lang, "previewPlan3Title"), msg(lang, "previewPlan3Sub")],
+      ];
+      planItems.forEach(({ titleEl, subEl, rowEl }, idx) => {
+        const pair = previewRows[idx];
+        setRowVisible(rowEl, true);
+        uiSet(titleEl, pair[0]);
+        uiSet(subEl, pair[1]);
       });
     };
+
+    const renderWeatherError = (errorText, lang) => {
+      uiSet(locationEl, "Vijayawada");
+      if (tempEl) tempEl.innerHTML = `–°<span style="font-size:44px">C</span>`;
+      setChipVisible(weatherChipEl, false);
+      uiSet(weatherNoteEl, "");
+      setRing(rainRing, 0, "–");
+      setRing(humidityRing, 0, "–");
+      setRing(windRing, 0, "–");
+      planItems.forEach(({ titleEl, subEl, rowEl }, idx) => {
+        if (idx === 0) {
+          setRowVisible(rowEl, true);
+          uiSet(titleEl, msg(lang, "couldNotLoadPlan"));
+          uiSet(subEl, errorText);
+        } else {
+          setRowVisible(rowEl, false);
+          uiSet(titleEl, "");
+          uiSet(subEl, "");
+        }
+      });
+    };
+
+    let lastCoords = null;
+    let loadSeq = 0;
 
     const loadPlan = async (coords) => {
-      const lang = detectLang(navigator.language || "");
-      const params = new URLSearchParams({ lang });
+      lastCoords = coords;
+      const mySeq = ++loadSeq;
+      const lang = currentLang();
+      const params = new URLSearchParams({ language: lang });
       if (coords) {
         params.set("lat", String(coords.latitude));
         params.set("lon", String(coords.longitude));
       }
+      setLoadingState();
       try {
         const data = await fetchJsonWithTimeout(`/api/plan?${params.toString()}`, {}, lang);
+        if (mySeq !== loadSeq) return;
         renderPlan(data);
       } catch (err) {
-        renderWeatherError(err.message);
+        if (mySeq !== loadSeq) return;
+        if (err && err.isNoBackend) {
+          renderPreviewState(lang);
+        } else {
+          renderWeatherError((err && err.message) || msg(lang, "networkError"), lang);
+        }
       }
     };
 
-    clearSampleWeather();
+    // Load immediately so Home never hangs waiting for GPS permission prompts.
+    loadPlan(null);
     if ("geolocation" in navigator) {
       navigator.geolocation.getCurrentPosition(
         (pos) => loadPlan(pos.coords),
-        () => loadPlan(null),
+        () => {},
         { timeout: 6000, maximumAge: 300000 }
       );
-    } else {
-      loadPlan(null);
     }
+
+    return () => loadPlan(lastCoords);
   }
 
   // 2. ASK (#Ask)
@@ -204,97 +457,451 @@
     const mic = document.getElementById("mic");
     const typed = document.getElementById("typed");
     const q = document.getElementById("q");
-    if (!askEl || !wave || !mic || !typed || !q) return;
+    if (!askEl || !wave || !mic || !typed || !q) return null;
 
-    const askedLabel = findLeafDivByText(askEl, "You asked");
-    const askedEl = askedLabel ? askedLabel.nextElementSibling : null;
-    const headlineEl = findLeafDivByText(askEl, "Not today.");
-    const answerEl = headlineEl ? headlineEl.nextElementSibling : null;
+    const askedLabelEl = document.getElementById("ask-question-label");
+    const askedEl = document.getElementById("ask-question");
+    const headlineEl = document.getElementById("ask-headline");
+    const answerEl = document.getElementById("ask-answer");
     const submitBtn = typed.querySelector("button");
+    let hasAskedResult = false;
+    let askRuntimeKind = "idle";
 
     q.maxLength = MAX_CHAT_CHARS;
 
     const setAskReply = (questionText, headlineText, answerText) => {
-      if (askedEl && questionText !== null) askedEl.textContent = questionText;
-      if (headlineEl) headlineEl.textContent = headlineText;
-      if (answerEl) answerEl.textContent = answerText;
+      if (askedEl && questionText !== null) uiSet(askedEl, questionText);
+      if (headlineEl) uiSet(headlineEl, headlineText);
+      if (answerEl) uiSet(answerEl, answerText);
     };
 
     const setWaveState = (stateName) => {
       wave.dataset.state = stateName;
-      mic.textContent = stateName === "thinking" ? "Please wait" : "Tap to speak";
+      if (stateName === "listening") {
+        uiSet(mic, uiT("tap_stop"));
+      } else if (stateName === "thinking") {
+        uiSet(mic, uiT("wait"));
+      } else if (stateName === "speaking") {
+        uiSet(mic, uiT("stop"));
+      } else {
+        uiReset(mic);
+      }
       mic.disabled = stateName === "thinking";
-      if (submitBtn) submitBtn.disabled = stateName === "thinking";
+      if (submitBtn) submitBtn.disabled = stateName === "thinking" || stateName === "listening";
     };
 
-    setAskReply(
-      "Ask anything about your crop",
-      "Ready",
-      "Type your question below in English, తెలుగు, or हिन्दी."
-    );
+    const refreshAskTexts = () => {
+      const lang = currentLang();
+      const stateName = wave.dataset.state || "idle";
+      if (stateName === "listening") {
+        uiSet(mic, uiT("tap_stop"));
+        uiSet(headlineEl, uiT("listening"));
+        uiSet(answerEl, msg(lang, "listeningAnswer"));
+      } else if (stateName === "thinking") {
+        uiSet(mic, uiT("wait"));
+        if (askRuntimeKind === "transcribing") {
+          uiSet(headlineEl, msg(lang, "transcribingHeadline"));
+          uiSet(answerEl, msg(lang, "transcribingAnswer"));
+        } else {
+          uiSet(headlineEl, uiT("thinking"));
+          uiSet(answerEl, msg(lang, "thinkingAnswer"));
+        }
+      } else if (stateName === "speaking") {
+        uiSet(mic, uiT("stop"));
+      } else {
+        uiReset(mic);
+      }
+
+      if (askRuntimeKind === "preview" && stateName === "idle") {
+        uiSet(headlineEl, msg(lang, "previewNote"));
+        uiSet(answerEl, msg(lang, "previewAskAnswer"));
+      } else if (!hasAskedResult && stateName === "idle") {
+        uiReset(askedLabelEl);
+        uiReset(askedEl);
+        uiReset(headlineEl);
+        uiReset(answerEl);
+      }
+    };
+
+    const pickAudioMimeType = () => {
+      if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+        return "";
+      }
+      const candidates = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4;codecs=mp4a.40.2",
+        "audio/mp4",
+        "audio/ogg;codecs=opus",
+        "audio/ogg",
+      ];
+      return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || "";
+    };
+
+    const audioFilenameForMime = (mime) => {
+      const lower = (mime || "").toLowerCase();
+      if (lower.includes("mp4") || lower.includes("m4a")) return "recording.m4a";
+      if (lower.includes("ogg")) return "recording.ogg";
+      return "recording.webm";
+    };
+
+    const findVoiceForLang = (langCode) => {
+      if (typeof window.speechSynthesis === "undefined" || typeof SpeechSynthesisUtterance === "undefined") {
+        return null;
+      }
+      const voices = window.speechSynthesis.getVoices() || [];
+      const prefix = (langCode || "en").toLowerCase();
+      return (
+        voices.find((v) => v.lang && v.lang.toLowerCase() === prefix) ||
+        voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(`${prefix}-`)) ||
+        null
+      );
+    };
+
+    if (typeof window.speechSynthesis !== "undefined") {
+      window.speechSynthesis.getVoices();
+      if (typeof window.speechSynthesis.addEventListener === "function") {
+        window.speechSynthesis.addEventListener("voiceschanged", () => {
+          window.speechSynthesis.getVoices();
+        });
+      }
+    }
+
+    const speakAnswer = (headline, answer, langCode) => {
+      const voice = findVoiceForLang(langCode);
+      if (!voice) {
+        setWaveState("idle");
+        return;
+      }
+      try {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(`${headline}. ${answer}`);
+        utterance.voice = voice;
+        utterance.lang = voice.lang;
+        setWaveState("speaking");
+        utterance.onend = () => {
+          if (wave.dataset.state === "speaking") setWaveState("idle");
+        };
+        utterance.onerror = () => {
+          if (wave.dataset.state === "speaking") setWaveState("idle");
+        };
+        window.speechSynthesis.speak(utterance);
+      } catch (_) {
+        setWaveState("idle");
+      }
+    };
+
+    const stopSpeech = () => {
+      if (typeof window.speechSynthesis !== "undefined") {
+        try {
+          window.speechSynthesis.cancel();
+        } catch (_) {}
+      }
+    };
+
+    refreshAskTexts();
     setWaveState("idle");
 
-    mic.addEventListener("click", () => {
-      if (wave.dataset.state !== "idle") return;
-      const lang = detectLang(q.value);
-      setAskReply(null, msg(lang, "voiceSoonTitle"), msg(lang, "voiceSoonDetail"));
+    let activeRecorder = null;
+    let activeStream = null;
+    let maxRecordTimer = null;
+    let silenceTimer = null;
+    let audioContext = null;
+
+    const cleanupMedia = () => {
+      clearTimeout(maxRecordTimer);
+      clearInterval(silenceTimer);
+      maxRecordTimer = null;
+      silenceTimer = null;
+      if (activeStream) {
+        activeStream.getTracks().forEach((track) => track.stop());
+        activeStream = null;
+      }
+      if (audioContext) {
+        try {
+          audioContext.close();
+        } catch (_) {}
+        audioContext = null;
+      }
+      activeRecorder = null;
+    };
+
+    const sendChatQuestion = async (raw, lang, readAloud) => {
+      const clipped = raw.slice(0, MAX_CHAT_CHARS).trim();
+      askRuntimeKind = "thinking";
+      setAskReply(clipped, uiT("thinking"), msg(lang, "thinkingAnswer"));
+      setWaveState("thinking");
+
+      const data = await fetchJsonWithTimeout(
+        "/api/chat",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: clipped, language: lang }),
+        },
+        lang
+      );
+      const safeHeadline = truncateWords(data && data.headline ? data.headline : uiT("ready"), 4);
+      const safeAnswer = truncateWords(data && data.answer ? data.answer : "", 45);
+      hasAskedResult = true;
+      askRuntimeKind = "answered";
+      setAskReply(clipped, safeHeadline, safeAnswer);
+      if (readAloud) {
+        speakAnswer(safeHeadline, safeAnswer, (data && data.language) || lang);
+      } else {
+        setWaveState("idle");
+      }
+    };
+
+    const handleRecordedAudio = async (chunks, chosenMime, durationMs, sawSound, errLang) => {
+      let heardText = null;
+      try {
+        const mimeType = (chunks[0] && chunks[0].type) || chosenMime || "audio/webm";
+        const blob = new Blob(chunks, { type: mimeType });
+
+        if (durationMs < MIN_RECORD_MS || blob.size < MIN_AUDIO_BYTES || !sawSound) {
+          askRuntimeKind = "error";
+          setAskReply(null, msg(errLang, "silenceTitle"), msg(errLang, "silenceDetail"));
+          setWaveState("idle");
+          return;
+        }
+        if (blob.size > MAX_AUDIO_BYTES) {
+          askRuntimeKind = "error";
+          setAskReply(null, msg(errLang, "recordingTooLarge"), msg(errLang, "audioTooLargeDetail"));
+          setWaveState("idle");
+          return;
+        }
+
+        askRuntimeKind = "transcribing";
+        setAskReply(null, msg(errLang, "transcribingHeadline"), msg(errLang, "transcribingAnswer"));
+        setWaveState("thinking");
+
+        const formData = new FormData();
+        formData.append("audio", blob, audioFilenameForMime(mimeType));
+        formData.append("language", errLang);
+
+        const transcribed = await fetchJsonWithTimeout(
+          "/api/transcribe",
+          { method: "POST", body: formData },
+          errLang
+        );
+        const text = (transcribed && transcribed.text ? transcribed.text : "").trim();
+        const letters = text.match(/[A-Za-z\u0900-\u097F\u0C00-\u0C7F]/g) || [];
+        if (letters.length < 3) {
+          askRuntimeKind = "error";
+          setAskReply(null, msg(errLang, "silenceTitle"), msg(errLang, "silenceDetail"));
+          setWaveState("idle");
+          return;
+        }
+
+        heardText = text;
+        const selectedLang = currentLang();
+        await sendChatQuestion(heardText, selectedLang, true);
+      } catch (err) {
+        if (err && err.isNoBackend) {
+          askRuntimeKind = "preview";
+          setAskReply(heardText, msg(errLang, "previewNote"), msg(errLang, "previewAskAnswer"));
+        } else {
+          askRuntimeKind = "error";
+          setAskReply(heardText, msg(errLang, "errorTitle"), (err && err.message) || msg(errLang, "networkError"));
+        }
+        setWaveState("idle");
+      }
+    };
+
+    mic.addEventListener("click", async () => {
+      const currentState = wave.dataset.state || "idle";
+      const errLang = currentLang();
+
+      if (currentState === "speaking") {
+        stopSpeech();
+        setWaveState("idle");
+        return;
+      }
+
+      if (currentState === "listening") {
+        if (activeRecorder && activeRecorder.state === "recording") {
+          activeRecorder.stop();
+        } else {
+          cleanupMedia();
+          setWaveState("idle");
+        }
+        return;
+      }
+
+      if (currentState !== "idle") return;
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
+        askRuntimeKind = "error";
+        setAskReply(null, msg(errLang, "micUnsupportedTitle"), msg(errLang, "micUnsupportedDetail"));
+        setWaveState("idle");
+        return;
+      }
+
+      stopSpeech();
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (_) {
+        askRuntimeKind = "error";
+        setAskReply(null, msg(errLang, "micDeniedTitle"), msg(errLang, "micDeniedDetail"));
+        setWaveState("idle");
+        return;
+      }
+
+      activeStream = stream;
+      const chosenMime = pickAudioMimeType();
+      let recorder;
+      try {
+        recorder = chosenMime ? new MediaRecorder(stream, { mimeType: chosenMime }) : new MediaRecorder(stream);
+      } catch (_) {
+        cleanupMedia();
+        askRuntimeKind = "error";
+        setAskReply(null, msg(errLang, "micUnsupportedTitle"), msg(errLang, "micUnsupportedDetail"));
+        setWaveState("idle");
+        return;
+      }
+
+      activeRecorder = recorder;
+      const chunks = [];
+      const startedAt = Date.now();
+      let meterActive = false;
+      let speechDetected = false;
+      let lastSpeechAt = 0;
+
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          audioContext = new AudioCtx();
+          if (audioContext.state === "suspended" && typeof audioContext.resume === "function") {
+            audioContext.resume().catch(() => {});
+          }
+          const source = audioContext.createMediaStreamSource(stream);
+          const analyser = audioContext.createAnalyser();
+          analyser.fftSize = 512;
+          source.connect(analyser);
+          const samples = new Uint8Array(analyser.fftSize);
+          meterActive = true;
+          silenceTimer = setInterval(() => {
+            analyser.getByteTimeDomainData(samples);
+            let sumSq = 0;
+            for (let i = 0; i < samples.length; i++) {
+              const dev = samples[i] - 128;
+              sumSq += dev * dev;
+            }
+            const rms = Math.sqrt(sumSq / samples.length);
+            const now = Date.now();
+            if (rms >= SPEECH_RMS_THRESHOLD) {
+              speechDetected = true;
+              lastSpeechAt = now;
+            } else if (speechDetected && now - lastSpeechAt >= SILENCE_STOP_MS) {
+              if (activeRecorder && activeRecorder.state === "recording") {
+                activeRecorder.stop();
+              }
+            }
+          }, 100);
+        }
+      } catch (_) {
+        meterActive = false;
+      }
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+
+      recorder.onerror = () => {
+        cleanupMedia();
+        askRuntimeKind = "error";
+        setAskReply(null, msg(errLang, "errorTitle"), msg(errLang, "networkError"));
+        setWaveState("idle");
+      };
+
+      recorder.onstop = () => {
+        const durationMs = Date.now() - startedAt;
+        const sawSound = !meterActive || speechDetected;
+        const finalMime = recorder.mimeType || chosenMime;
+        cleanupMedia();
+        handleRecordedAudio(chunks, finalMime, durationMs, sawSound, errLang);
+      };
+
+      try {
+        recorder.start(250);
+      } catch (_) {
+        cleanupMedia();
+        askRuntimeKind = "error";
+        setAskReply(null, msg(errLang, "micUnsupportedTitle"), msg(errLang, "micUnsupportedDetail"));
+        setWaveState("idle");
+        return;
+      }
+
+      askRuntimeKind = "listening";
+      setAskReply(null, uiT("listening"), msg(errLang, "listeningAnswer"));
+      setWaveState("listening");
+      maxRecordTimer = setTimeout(() => {
+        if (activeRecorder && activeRecorder.state === "recording") {
+          activeRecorder.stop();
+        }
+      }, MAX_RECORD_MS);
     });
 
     typed.addEventListener("submit", async (e) => {
       e.preventDefault();
+      stopSpeech();
       const raw = q.value.trim();
-      const lang = detectLang(raw);
+      const selectedLang = currentLang();
       if (!raw) {
-        setAskReply(null, msg(lang, "emptyQuestion"), "");
+        askRuntimeKind = "error";
+        setAskReply(null, msg(selectedLang, "emptyQuestion"), "");
         return;
       }
       if (raw.length > MAX_CHAT_CHARS) {
-        setAskReply(null, msg(lang, "tooLongQuestion"), "");
+        askRuntimeKind = "error";
+        setAskReply(null, msg(selectedLang, "tooLongQuestion"), "");
         return;
       }
 
       q.value = "";
-      setAskReply(raw, msg(lang, "thinkingHeadline"), msg(lang, "thinkingAnswer"));
-      setWaveState("thinking");
-
       try {
-        const data = await fetchJsonWithTimeout(
-          "/api/chat",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message: raw, language: lang }),
-          },
-          lang
-        );
-        setAskReply(raw, data.headline, data.answer);
+        await sendChatQuestion(raw, selectedLang, false);
       } catch (err) {
-        setAskReply(raw, "Error", err.message);
-      } finally {
+        if (err && err.isNoBackend) {
+          askRuntimeKind = "preview";
+          setAskReply(raw, msg(selectedLang, "previewNote"), msg(selectedLang, "previewAskAnswer"));
+        } else {
+          askRuntimeKind = "error";
+          setAskReply(raw, msg(selectedLang, "errorTitle"), (err && err.message) || msg(selectedLang, "networkError"));
+        }
         setWaveState("idle");
       }
     });
+
+    return refreshAskTexts;
   }
 
-  // 3. LEAF SCAN (#Scan)
+  // 3. LEAF / CROP SCAN (#Scan)
   function initScanScreen() {
     const scanEl = document.getElementById("Scan");
-    if (!scanEl) return;
+    if (!scanEl) return null;
 
-    const bgImg = scanEl.querySelector("img");
-    const subtitleEl = findLeafDivByText(scanEl, "Tomato, plot 1");
-    const problemEl = findLeafDivByText(scanEl, "Early blight");
-    const barEl = problemEl ? problemEl.nextElementSibling : null;
-    const confidenceEl = barEl ? barEl.nextElementSibling : null;
-    const step1Title = findLeafDivByText(scanEl, "Remove spotted leaves");
-    const step1Detail = step1Title ? step1Title.nextElementSibling : null;
-    const step2Title = findLeafDivByText(scanEl, "Confirm before spraying");
-    const step2Detail = step2Title ? step2Title.nextElementSibling : null;
-    const scanBtn = [...scanEl.querySelectorAll("button")].find(
-      (b) => b.textContent.trim() === "Scan again"
-    );
-    if (!scanBtn) return;
+    const bgImg = document.querySelector("#Scan img.bg");
+    const cropEl = document.getElementById("scan-crop");
+    const typeEl = document.getElementById("scan-type");
+    const problemEl = document.getElementById("scan-problem");
+    const barEl = document.getElementById("scan-confidence-bar");
+    const confidenceEl = document.getElementById("scan-confidence-label");
+    const step1El = document.getElementById("scan-step-1");
+    const step2El = document.getElementById("scan-step-2");
+    const step1Title = step1El ? step1El.querySelector(".row-title") : null;
+    const step1Detail = step1El ? step1El.querySelector(".row-sub") : null;
+    const step2Title = step2El ? step2El.querySelector(".row-title") : null;
+    const step2Detail = step2El ? step2El.querySelector(".row-sub") : null;
+    const scanBtn = document.getElementById("scan-btn");
+    if (!scanBtn) return null;
 
+    let hasScannedOnce = false;
+    let isScanning = false;
+    let lastScanResult = null;
+    let scanRuntimeKind = "idle";
     let currentPreviewUrl = null;
     const fileInput = document.createElement("input");
     fileInput.type = "file";
@@ -302,31 +909,94 @@
     fileInput.hidden = true;
     document.body.appendChild(fileInput);
 
+    const setScanningUI = (on) => {
+      if (window.AgriUI && typeof window.AgriUI.scan === "function") {
+        window.AgriUI.scan(!!on);
+      }
+    };
+
     const setBar = (widthPct, color = "#DFF63B") => {
       if (!barEl) return;
       if (!widthPct) {
-        barEl.style.background = "rgba(255,255,255,.2)";
+        barEl.style.background = "linear-gradient(90deg,#DFF63B 0%,rgba(255,255,255,.2) 0%)";
         return;
       }
       barEl.style.background = `linear-gradient(90deg,${color} ${widthPct}%,rgba(255,255,255,.2) ${widthPct}%)`;
     };
 
-    const setSteps = (s1, s2) => {
-      if (step1Title) step1Title.textContent = s1 || "";
-      if (step1Detail) step1Detail.textContent = "";
-      if (step2Title) step2Title.textContent = s2 || "";
-      if (step2Detail) step2Detail.textContent = "";
+    const setSteps = (s1Title, s1Sub, s2Title, s2Sub) => {
+      uiSet(step1Title, s1Title || "");
+      uiSet(step1Detail, s1Sub || "");
+      uiSet(step2Title, s2Title || "");
+      uiSet(step2Detail, s2Sub || "");
+      if (step2El) {
+        const showStep2 = Boolean(s2Title || s2Sub);
+        step2El.hidden = !showStep2;
+        step2El.style.display = showStep2 ? "flex" : "none";
+      }
     };
 
-    const clearSampleScan = () => {
-      if (subtitleEl) subtitleEl.textContent = "Take or choose a leaf photo";
-      if (problemEl) problemEl.textContent = "No scan yet";
-      setBar(null);
-      if (confidenceEl) confidenceEl.textContent = "Tap Scan again to upload a photo";
-      setSteps("Upload a clear leaf photo", "Ask an agriculture officer before spraying");
+    const refreshScanTexts = () => {
+      const lang = currentLang();
+      if (hasScannedOnce) {
+        uiSet(scanBtn, uiT("scan_again"));
+      } else {
+        uiReset(scanBtn);
+      }
+
+      if (isScanning) {
+        uiSet(cropEl, msg(lang, "scanSelected"));
+        uiSet(problemEl, uiT("analyzing"));
+        uiSet(confidenceEl, uiT("wait"));
+        setSteps(uiT("wait"), "", "", "");
+      } else if (scanRuntimeKind === "preview") {
+        if (typeEl) {
+          uiSet(typeEl, uiT("t_disease"));
+          typeEl.hidden = false;
+        }
+        uiSet(cropEl, msg(lang, "scanSelected"));
+        uiSet(problemEl, msg(lang, "previewNote"));
+        uiSet(confidenceEl, uiT("conf_high"));
+        setBar("85%", "#DFF63B");
+        setSteps(msg(lang, "previewScanSub"), "", "", "");
+      } else if (lastScanResult) {
+        if (lastScanResult.isUnclear) {
+          if (typeEl) typeEl.hidden = true;
+          const notPlant =
+            lastScanResult.data.is_plant === false ||
+            lastScanResult.data.is_plant_leaf === false;
+          uiSet(
+            confidenceEl,
+            notPlant
+              ? msg(lang, "unclearNotPlant")
+              : `${msg(lang, "unclearPrefix")} (${uiT(CONFIDENCE_KEYS[lastScanResult.conf])})`
+          );
+        } else {
+          const typeKey = ISSUE_TYPE_KEYS[lastScanResult.data.issue_type];
+          if (typeEl && typeKey) {
+            uiSet(typeEl, uiT(typeKey));
+            typeEl.hidden = false;
+          }
+          uiSet(confidenceEl, uiT(CONFIDENCE_KEYS[lastScanResult.conf]));
+        }
+      } else if (!hasScannedOnce) {
+        if (typeEl) typeEl.hidden = true;
+        uiReset(cropEl);
+        uiReset(problemEl);
+        setBar(null);
+        uiReset(confidenceEl);
+        if (step2El) {
+          step2El.hidden = false;
+          step2El.style.display = "flex";
+        }
+        uiReset(step1Title);
+        uiReset(step1Detail);
+        uiReset(step2Title);
+        uiReset(step2Detail);
+      }
     };
 
-    clearSampleScan();
+    refreshScanTexts();
 
     scanBtn.addEventListener("click", () => {
       fileInput.value = "";
@@ -337,18 +1007,26 @@
       const file = fileInput.files && fileInput.files[0];
       if (!file) return;
 
-      const lang = "en";
+      const lang = currentLang();
       const hasAllowedExt = /\.(jpe?g|png|webp)$/i.test(file.name || "");
       if (!ALLOWED_IMAGE_TYPES.has(file.type) && !hasAllowedExt) {
-        if (problemEl) problemEl.textContent = "Invalid photo";
-        if (confidenceEl) confidenceEl.textContent = msg(lang, "invalidImage");
+        lastScanResult = null;
+        scanRuntimeKind = "error";
+        if (typeEl) typeEl.hidden = true;
+        uiSet(problemEl, msg(lang, "scanFailed"));
+        uiSet(confidenceEl, msg(lang, "invalidImage"));
         setBar(null);
+        setSteps(msg(lang, "scanClearPhotoStep"), "", "", "");
         return;
       }
       if (file.size > MAX_IMAGE_BYTES) {
-        if (problemEl) problemEl.textContent = "Photo too large";
-        if (confidenceEl) confidenceEl.textContent = msg(lang, "imageTooLarge");
+        lastScanResult = null;
+        scanRuntimeKind = "error";
+        if (typeEl) typeEl.hidden = true;
+        uiSet(problemEl, msg(lang, "scanFailed"));
+        uiSet(confidenceEl, msg(lang, "imageTooLarge"));
         setBar(null);
+        setSteps(msg(lang, "scanClearPhotoStep"), "", "", "");
         return;
       }
 
@@ -356,58 +1034,130 @@
         if (currentPreviewUrl) URL.revokeObjectURL(currentPreviewUrl);
         currentPreviewUrl = URL.createObjectURL(file);
         bgImg.src = currentPreviewUrl;
-        bgImg.style.top = "0px";
       }
 
-      if (subtitleEl) subtitleEl.textContent = "Selected leaf photo";
-      if (problemEl) problemEl.textContent = "Checking leaf...";
-      if (confidenceEl) confidenceEl.textContent = "Analyzing photo...";
-      setBar(null);
-      setSteps("Checking leaf condition...", "");
+      hasScannedOnce = true;
+      isScanning = true;
+      lastScanResult = null;
+      scanRuntimeKind = "scanning";
+      uiSet(scanBtn, uiT("scan_again"));
       scanBtn.disabled = true;
+      if (typeEl) typeEl.hidden = true;
+      uiSet(cropEl, msg(lang, "scanSelected"));
+      uiSet(problemEl, uiT("analyzing"));
+      uiSet(confidenceEl, uiT("wait"));
+      setBar(null);
+      setSteps(uiT("wait"), "", "", "");
+      setScanningUI(true);
 
       try {
         const formData = new FormData();
         formData.append("image", file);
-        formData.append("lang", lang);
+        formData.append("language", lang);
 
         const data = await fetchJsonWithTimeout(
           "/api/scan",
           { method: "POST", body: formData },
-          lang
+          lang,
+          SCAN_TIMEOUT_MS
         );
-
-        const conf = CONFIDENCE_BAR_WIDTH[data.confidence] ? data.confidence : "low";
-        const confTitle = conf.charAt(0).toUpperCase() + conf.slice(1);
-
-        if (!data.is_plant_leaf) {
-          if (problemEl) problemEl.textContent = data.problem || "Not a plant leaf";
-          if (confidenceEl) confidenceEl.textContent = "Unclear — please photo a plant leaf";
-          setBar("20%", "#FFB08A");
-        } else if (data.not_sure) {
-          if (problemEl) problemEl.textContent = data.problem || "Result unclear";
-          if (confidenceEl) confidenceEl.textContent = `Unclear (${confTitle} confidence)`;
-          setBar(CONFIDENCE_BAR_WIDTH[conf], "#FFB08A");
-        } else {
-          if (problemEl) problemEl.textContent = data.problem;
-          if (confidenceEl) confidenceEl.textContent = `${confTitle} confidence`;
-          setBar(CONFIDENCE_BAR_WIDTH[conf], "#DFF63B");
+        if (!data || typeof data.problem !== "string") {
+          throw new Error(msg(lang, "networkError"));
         }
 
-        const steps = Array.isArray(data.steps) ? data.steps : [];
-        setSteps(steps[0] || "", steps[1] || "");
+        const conf = CONFIDENCE_BAR_WIDTH[data.confidence] ? data.confidence : "low";
+        const confText = uiT(CONFIDENCE_KEYS[conf]);
+        const isUnclear =
+          data.issue_type === "unclear" ||
+          data.is_plant === false ||
+          data.is_plant_leaf === false ||
+          Boolean(data.not_sure);
+
+        lastScanResult = { data, isUnclear, conf };
+        scanRuntimeKind = "result";
+
+        if (isUnclear) {
+          if (typeEl) typeEl.hidden = true;
+          if (data.crop && data.crop.toLowerCase() !== "unknown") {
+            uiSet(cropEl, data.crop);
+          } else {
+            uiReset(cropEl);
+          }
+          uiSet(problemEl, truncateWords(data.problem || msg(lang, "unclearPrefix"), 4));
+          uiSet(
+            confidenceEl,
+            data.is_plant === false || data.is_plant_leaf === false
+              ? msg(lang, "unclearNotPlant")
+              : `${msg(lang, "unclearPrefix")} (${confText})`
+          );
+          setBar(
+            data.is_plant === false || data.is_plant_leaf === false
+              ? "20%"
+              : CONFIDENCE_BAR_WIDTH[conf],
+            "#FFB08A"
+          );
+          setSteps(msg(lang, "scanClearPhotoStep"), "", "", "");
+        } else {
+          if (typeEl) {
+            const typeKey = ISSUE_TYPE_KEYS[data.issue_type];
+            if (typeKey) {
+              uiSet(typeEl, uiT(typeKey));
+              typeEl.hidden = false;
+            } else {
+              typeEl.hidden = true;
+            }
+          }
+          if (data.crop) {
+            uiSet(cropEl, data.crop);
+          } else {
+            uiReset(cropEl);
+          }
+          uiSet(problemEl, truncateWords(data.problem || "", 4));
+          uiSet(confidenceEl, confText);
+          setBar(CONFIDENCE_BAR_WIDTH[conf], "#DFF63B");
+          const steps = Array.isArray(data.steps) ? data.steps : [];
+          setSteps(truncateWords(steps[0] || "", 8), "", truncateWords(steps[1] || "", 8), "");
+        }
       } catch (err) {
-        if (problemEl) problemEl.textContent = "Scan failed";
-        if (confidenceEl) confidenceEl.textContent = err.message;
-        setBar(null);
-        setSteps("Check connection and try again", "");
+        lastScanResult = null;
+        if (typeEl) typeEl.hidden = true;
+        if (err && err.isNoBackend) {
+          await new Promise((resolve) => setTimeout(resolve, 2200));
+          scanRuntimeKind = "preview";
+          if (typeEl) {
+            uiSet(typeEl, uiT("t_disease"));
+            typeEl.hidden = false;
+          }
+          uiSet(cropEl, msg(lang, "scanSelected"));
+          uiSet(problemEl, msg(lang, "previewNote"));
+          uiSet(confidenceEl, uiT("conf_high"));
+          setBar("85%", "#DFF63B");
+          setSteps(msg(lang, "previewScanSub"), "", "", "");
+        } else {
+          scanRuntimeKind = "error";
+          uiSet(cropEl, msg(lang, "scanFailedSub"));
+          uiSet(problemEl, msg(lang, "scanFailed"));
+          uiSet(confidenceEl, (err && err.message) || msg(lang, "networkError"));
+          setBar(null);
+          setSteps(msg(lang, "scanClearPhotoStep"), "", "", "");
+        }
       } finally {
+        isScanning = false;
+        setScanningUI(false);
         scanBtn.disabled = false;
       }
     });
+
+    return refreshScanTexts;
   }
 
-  initMainScreen();
-  initAskScreen();
-  initScanScreen();
+  const refreshMainPlan = initMainScreen();
+  const refreshAskTexts = initAskScreen();
+  const refreshScanTexts = initScanScreen();
+
+  document.addEventListener("langchange", () => {
+    if (typeof refreshMainPlan === "function") refreshMainPlan();
+    if (typeof refreshAskTexts === "function") refreshAskTexts();
+    if (typeof refreshScanTexts === "function") refreshScanTexts();
+  });
 })();

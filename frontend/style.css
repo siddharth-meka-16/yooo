@@ -1,22 +1,672 @@
-html,body{margin:0;height:100%;overflow:hidden;background:#07190E}
-#app{position:fixed;left:50%;top:50%;width:390px;height:844px;transform:translate(-50%,-50%) scale(var(--s,1))}
-.screen{display:none}
-.screen.on{display:block;animation:in .25s ease}
-button{cursor:pointer}
-button:active{transform:scale(.96)}
-button:focus-visible{outline:2px solid #DFF63B;outline-offset:2px}
-@keyframes in{from{opacity:0}}
-@media (prefers-reduced-motion:reduce){.screen.on{animation:none}}
-#wave>div{flex:none;transition:transform .3s;transform:scaleY(.25)}
-#wave[data-state=listening]>div,#wave[data-state=speaking]>div{animation:wave .8s ease-in-out infinite alternate}
-#wave>div:nth-child(3n){animation-delay:-.3s!important}
-#wave>div:nth-child(3n+1){animation-delay:-.6s!important}
-#wave[data-state=thinking]{animation:pulse 1s ease-in-out infinite alternate}
-@keyframes wave{from{transform:scaleY(.25)}to{transform:scaleY(1)}}
-@keyframes pulse{to{opacity:.3}}
-#typed{display:flex;gap:8px;flex:none;padding:5px 5px 5px 18px;border-radius:30px;border:1px solid rgba(255,255,255,.25);background:rgba(12,40,24,.7)}
-#q{flex:1;min-width:0;border:0;background:none;color:#fff;font:400 16px Urbanist,"Noto Sans Telugu","Noto Sans Devanagari",sans-serif}
-#q::placeholder{color:#CFE0CF}
-#typed button{width:44px;height:44px;border:0;border-radius:50%;background:#DFF63B;color:#0B2214}
-#typed:focus-within{border-color:#DFF63B}
-@media (prefers-reduced-motion:reduce){#wave,#wave>div{animation:none!important}}
+html,
+body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: #07190E
+}
+
+#app {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    width: 390px;
+    height: 844px;
+    transform: translate(-50%, -50%) scale(var(--s, 1))
+}
+
+.screen {
+    display: none
+}
+
+.screen.on {
+    display: block;
+    animation: in .25s ease
+}
+
+button {
+    cursor: pointer
+}
+
+button:active {
+    transform: scale(.96)
+}
+
+button:focus-visible {
+    outline: 2px solid #DFF63B;
+    outline-offset: 2px
+}
+
+@keyframes in {
+    from {
+        opacity: 0
+    }
+}
+
+@media (prefers-reduced-motion:reduce) {
+    .screen.on {
+        animation: none
+    }
+}
+
+#wave>div {
+    flex: none;
+    transition: transform .3s;
+    transform: scaleY(.25)
+}
+
+#wave[data-state=listening]>div,
+#wave[data-state=speaking]>div {
+    animation: wave .8s ease-in-out infinite alternate
+}
+
+#wave>div:nth-child(3n) {
+    animation-delay: -.3s !important
+}
+
+#wave>div:nth-child(3n+1) {
+    animation-delay: -.6s !important
+}
+
+#wave[data-state=thinking] {
+    animation: pulse 1s ease-in-out infinite alternate
+}
+
+@keyframes wave {
+    from {
+        transform: scaleY(.25)
+    }
+
+    to {
+        transform: scaleY(1)
+    }
+}
+
+@keyframes pulse {
+    to {
+        opacity: .3
+    }
+}
+
+#typed {
+    display: flex;
+    gap: 8px;
+    flex: none;
+    padding: 5px 5px 5px 18px;
+    border-radius: 30px;
+    border: 1px solid rgba(255, 255, 255, .25);
+    background: rgba(12, 40, 24, .7)
+}
+
+#q {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    background: none;
+    color: #fff;
+    font: 400 16px Urbanist, "Noto Sans Telugu", "Noto Sans Devanagari", sans-serif
+}
+
+#q::placeholder {
+    color: #CFE0CF
+}
+
+#typed button {
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 50%;
+    background: #DFF63B;
+    color: #0B2214
+}
+
+#typed:focus-within {
+    border-color: #DFF63B
+}
+
+@media (prefers-reduced-motion:reduce) {
+
+    #wave,
+    #wave>div {
+        animation: none !important
+    }
+}
+
+/* UI fixes: scrolling answer card, clamps, Telugu/Hindi spacing, bigger tap targets */
+#ask-answer-card {
+    max-height: 250px;
+    overflow-y: auto;
+    overscroll-behavior: contain
+}
+
+#ask-headline {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden
+}
+
+html[lang="te"] #ask-headline,
+html[lang="hi"] #ask-headline {
+    -webkit-line-clamp: 3
+}
+
+html[lang="te"] .screen div,
+html[lang="hi"] .screen div {
+    line-height: 1.4 !important
+}
+
+#lang-row button {
+    position: relative;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0 2px
+}
+
+#lang-row button::after {
+    content: "";
+    position: absolute;
+    inset: -12px -4px
+}
+
+.row-title,
+.row-sub {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden
+}
+
+.row-title {
+    -webkit-line-clamp: 2
+}
+
+.row-sub {
+    -webkit-line-clamp: 1
+}
+
+/* v3 */
+#app {
+    touch-action: pan-y;
+    user-select: none
+}
+
+#typed,
+#q {
+    user-select: text
+}
+
+.ring-val {
+    color: #DFF63B !important
+}
+
+#scan-type {
+    padding: 3px 10px;
+    border-radius: 12px;
+    border: 1px solid #DFF63B;
+    color: #DFF63B;
+    font-size: 13px
+}
+
+#scan-type[hidden] {
+    display: none
+}
+
+#scan-overlay {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    top: 78px;
+    width: 390px;
+    height: 236px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .35s;
+    z-index: 2
+}
+
+#Scan.scanning #scan-overlay {
+    opacity: 1
+}
+
+#scan-overlay .sym {
+    position: absolute;
+    width: 44px;
+    height: 44px;
+    margin: -22px 0 0 -22px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, .18);
+    border: 1px solid rgba(255, 255, 255, .42);
+    backdrop-filter: blur(8px);
+    display: flex;
+    align-items: center;
+    justify-content: center
+}
+
+#scan-overlay .dot {
+    --dot-glow: rgba(255, 154, 46, .75);
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    margin: -7px 0 0 -7px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 6px rgba(255, 255, 255, .18), 0 0 14px 3px var(--dot-glow)
+}
+
+#scan-overlay .dot.lime {
+    --dot-glow: rgba(223, 246, 59, .8)
+}
+
+#scan-overlay .sweep {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 3px;
+    background: linear-gradient(90deg, transparent, #DFF63B, transparent);
+    box-shadow: 0 0 18px 4px rgba(223, 246, 59, .55);
+    opacity: 0
+}
+
+#Scan.scanning #scan-overlay svg {
+    animation: tw 1.8s ease-in-out infinite alternate
+}
+
+#Scan.scanning .sym {
+    animation: pop 1.6s ease-in-out infinite
+}
+
+#Scan.scanning .dot {
+    animation: glow 1.4s ease-in-out infinite alternate
+}
+
+#Scan.scanning .dot.lime {
+    animation-delay: -.7s
+}
+
+#Scan.scanning .sym:nth-of-type(2) {
+    animation-delay: -.4s
+}
+
+#Scan.scanning .sym:nth-of-type(3) {
+    animation-delay: -.8s
+}
+
+#Scan.scanning .sym:nth-of-type(4) {
+    animation-delay: -1.2s
+}
+
+#Scan.scanning .sweep {
+    opacity: 1;
+    animation: sw 2.2s ease-in-out infinite
+}
+
+@keyframes tw {
+    from {
+        opacity: .55
+    }
+
+    to {
+        opacity: 1
+    }
+}
+
+@keyframes pop {
+
+    0%,
+    100% {
+        transform: scale(.88);
+        opacity: .7
+    }
+
+    50% {
+        transform: scale(1.08);
+        opacity: 1
+    }
+}
+
+@keyframes glow {
+    from {
+        transform: scale(.9);
+        box-shadow: 0 0 0 5px rgba(255, 255, 255, .16), 0 0 10px 2px var(--dot-glow)
+    }
+
+    to {
+        transform: scale(1.18);
+        box-shadow: 0 0 0 10px rgba(255, 255, 255, .26), 0 0 24px 6px var(--dot-glow)
+    }
+}
+
+@keyframes sw {
+    from {
+        top: 0
+    }
+
+    to {
+        top: 100%
+    }
+}
+
+@media (prefers-reduced-motion:reduce) {
+
+    #Scan.scanning #scan-overlay svg,
+    #Scan.scanning .sym,
+    #Scan.scanning .dot,
+    #Scan.scanning .sweep {
+        animation: none
+    }
+}
+
+#home-location {
+    max-width: 176px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis
+}
+
+/* v4 */
+html,
+body {
+    background: #07190E
+}
+
+.col {
+    justify-content: space-between;
+    height: 100% !important;
+    position: relative
+}
+
+.col nav {
+    position: absolute !important;
+    bottom: 22px !important
+}
+
+.screen>div {
+    overflow: hidden
+}
+
+img.bg {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover !important;
+    max-width: none !important
+}
+
+#Scan img.bg {
+    top: -60px !important
+}
+
+.lang {
+    position: absolute;
+    top: 13px;
+    right: 20px;
+    display: flex;
+    gap: 16px;
+    z-index: 3
+}
+
+.lang-chip {
+    position: relative;
+    border: 0;
+    background: none;
+    padding: 0;
+    color: rgba(255, 255, 255, .8);
+    font: 400 13px/16px Urbanist, "Noto Sans Telugu", "Noto Sans Devanagari", sans-serif
+}
+
+.lang-chip.on {
+    color: #DFF63B;
+    font-weight: 500
+}
+
+.lang-chip::after {
+    content: "";
+    position: absolute;
+    inset: -14px -8px
+}
+
+html[lang="te"] h1,
+html[lang="hi"] h1 {
+    font-size: 24px !important
+}
+
+html[lang="te"] .col>div:first-of-type div,
+html[lang="hi"] .col>div:first-of-type div {
+    font-size: 14px !important
+}
+
+html[lang="te"] #scan-spacer,
+html[lang="hi"] #scan-spacer {
+    height: 196px !important
+}
+
+/* Mobile-first & layout fixes */
+html,
+body {
+    overscroll-behavior: none;
+    overscroll-behavior-x: contain;
+    -webkit-text-size-adjust: 100%
+}
+
+#app,
+.screen,
+.col {
+    touch-action: pan-y;
+    overscroll-behavior-x: contain
+}
+
+button {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent
+}
+
+.screen.on {
+    animation: none !important
+}
+
+#Scan img.bg {
+    height: calc(100% + 60px) !important
+}
+
+.col > div:nth-of-type(2) > div:first-child {
+    flex: 1;
+    min-width: 0;
+    margin-right: 10px
+}
+
+#home-location {
+    max-width: 100%
+}
+
+#home-temp {
+    white-space: nowrap !important;
+    flex: none;
+    font-size: clamp(58px, 18vw, 88px) !important;
+    line-height: 1.05 !important
+}
+
+#home-temp span {
+    font-size: .44em !important
+}
+
+#Main .col > div:nth-of-type(3) > div:last-child {
+    min-width: 0;
+    max-width: 162px
+}
+
+#weather-note {
+    overflow-wrap: break-word
+}
+
+#Ask .col > div:nth-of-type(3) {
+    margin-top: 10px !important
+}
+
+#ask-headline {
+    font-size: clamp(28px, 8.5vw, 40px) !important
+}
+
+html[lang="te"] #ask-headline,
+html[lang="hi"] #ask-headline {
+    font-size: clamp(24px, 7.2vw, 34px) !important
+}
+
+#ask-answer-card {
+    max-height: 210px;
+    flex-shrink: 1;
+    -webkit-overflow-scrolling: touch
+}
+
+#Ask #wave {
+    height: 76px !important
+}
+
+#scan-problem {
+    font-size: clamp(26px, 8vw, 38px) !important
+}
+
+html[lang="te"] #scan-problem,
+html[lang="hi"] #scan-problem {
+    font-size: clamp(22px, 6.8vw, 32px) !important
+}
+
+#Recommend .col > div:nth-of-type(3) {
+    margin-top: 16px !important
+}
+
+#Recommend .col > div:nth-of-type(3) > div:nth-child(2) {
+    font-size: clamp(32px, 10vw, 46px) !important
+}
+
+#Timeline .col > div:nth-of-type(5) > div:nth-child(2) > div {
+    justify-content: space-between
+}
+
+#Timeline .col > div:nth-of-type(5) > div:nth-child(2) > div > div {
+    flex: 1;
+    width: auto !important;
+    max-width: 56px
+}
+
+@media (max-width: 540px), (hover: none) and (pointer: coarse) {
+    html,
+    body {
+        background: #07190E
+    }
+
+    #app {
+        position: fixed;
+        inset: 0;
+        left: 0;
+        top: 0;
+        width: 100vw;
+        height: 100dvh;
+        transform: none !important
+    }
+
+    .screen,
+    .screen > div {
+        width: 100% !important;
+        height: 100% !important;
+        border-radius: 0 !important
+    }
+
+    .col {
+        justify-content: flex-start;
+        padding: calc(env(safe-area-inset-top, 0px) + 40px) 18px calc(env(safe-area-inset-bottom, 0px) + 104px) !important;
+        gap: 12px !important;
+        overflow-y: auto;
+        overflow-x: hidden;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch
+    }
+
+    .col::-webkit-scrollbar {
+        display: none
+    }
+
+    .lang {
+        top: calc(env(safe-area-inset-top, 0px) + 12px);
+        right: 18px
+    }
+
+    .col nav {
+        position: fixed !important;
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 16px) !important;
+        z-index: 10
+    }
+
+    #scan-spacer {
+        height: 198px !important
+    }
+}
+
+@media (max-width: 360px) {
+    .col {
+        padding-left: 14px !important;
+        padding-right: 14px !important
+    }
+
+    .col nav button {
+        width: 50px !important;
+        height: 50px !important
+    }
+
+    #ring-rain,
+    #ring-humidity,
+    #ring-wind {
+        width: 60px !important;
+        height: 60px !important
+    }
+
+    #ring-rain > div,
+    #ring-humidity > div,
+    #ring-wind > div {
+        width: 50px !important;
+        height: 50px !important
+    }
+}
+
+@media (max-width: 540px) and (max-height: 520px), (hover: none) and (pointer: coarse) and (max-height: 520px) {
+    .col nav {
+        display: none !important
+    }
+
+    .col {
+        padding-bottom: 18px !important
+    }
+}
+
+@media (max-height: 740px) {
+    #scan-spacer {
+        height: 145px !important
+    }
+
+    #scan-overlay {
+        top: 72px;
+        transform: translateX(-50%) scale(.76);
+        transform-origin: top center
+    }
+
+    #Ask #wave {
+        height: 54px !important
+    }
+
+    #Timeline .col > div:nth-of-type(3) > div {
+        width: 150px !important;
+        height: 150px !important
+    }
+
+    #Timeline .col > div:nth-of-type(3) > div > div {
+        width: 138px !important;
+        height: 138px !important
+    }
+
+    #Timeline .col > div:nth-of-type(3) > div > div > div:first-child {
+        font-size: 64px !important
+    }
+}
